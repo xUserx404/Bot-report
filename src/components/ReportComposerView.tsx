@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  Bookmark,
+  BookmarkPlus,
   Calendar,
   Check,
   Clock,
@@ -9,15 +11,18 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Save,
   Send,
   Sheet,
   Trash2,
+  X,
 } from 'lucide-react';
 import type {
   BotDispatchStage,
   DestinationConfig,
   EmptySectionBehavior,
   FlightCleaningEntry,
+  ReportDraft,
   ReportTemplate,
   SheetConnection,
   StartFinishMeta,
@@ -69,6 +74,12 @@ interface ReportComposerViewProps {
   isSyncingSheets: boolean;
   onOpenConfirmModal: (stage?: BotDispatchStage, entryId?: string) => void;
   onEditBotTemplate: (botTab: 'bot1' | 'bot2' | 'bot3') => void;
+  draftCount: number;
+  activeDraft: ReportDraft | null;
+  onSaveNewDraft: (customTitle?: string) => void;
+  onUpdateActiveDraft: () => void;
+  onDetachActiveDraft: () => void;
+  onNavigateToDrafts: () => void;
   onNavigateToSheets: () => void;
   onNavigateToDestinations: () => void;
   previousValues?: Record<string, string>;
@@ -104,6 +115,12 @@ export function ReportComposerView({
   isSyncingSheets,
   onOpenConfirmModal,
   onEditBotTemplate,
+  draftCount,
+  activeDraft,
+  onSaveNewDraft,
+  onUpdateActiveDraft,
+  onDetachActiveDraft,
+  onNavigateToDrafts,
   onNavigateToSheets,
   onNavigateToDestinations,
   previousValues,
@@ -111,6 +128,8 @@ export function ReportComposerView({
 }: ReportComposerViewProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [botFilter, setBotFilter] = useState<'all' | 'cleaning' | 'start' | 'finish'>('all');
+  const [saveDraftOpen, setSaveDraftOpen] = useState(false);
+  const [draftTitleInput, setDraftTitleInput] = useState('');
 
   const selectedDestination =
     destinations.find((d) => d.id === selectedDestinationId) ?? destinations[0];
@@ -468,57 +487,146 @@ export function ReportComposerView({
         </div>
       )}
 
-      {/* Top Toolbar: Template Switcher & Google Sheets Pull */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
-          <label htmlFor="active-template-select" className="text-xs font-semibold text-slate-600 whitespace-nowrap">
-            Format Laporan
-          </label>
-          <select
-            id="active-template-select"
-            value={activeTemplate.id}
-            onChange={(e) => onSelectTemplate(e.target.value)}
-            className="px-3 py-2 text-sm font-medium text-slate-900 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 min-w-[260px]"
-          >
-            {templates.map((tpl) => (
-              <option key={tpl.id} value={tpl.id}>
-                {tpl.name} ({tpl.category})
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* Top Toolbar: Template Switcher, Drafts & Google Sheets Pull */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
+            <label htmlFor="active-template-select" className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+              Format Laporan
+            </label>
+            <select
+              id="active-template-select"
+              value={activeTemplate.id}
+              onChange={(e) => onSelectTemplate(e.target.value)}
+              className="px-3 py-2 text-sm font-medium text-slate-900 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 min-w-[260px]"
+            >
+              {templates.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tpl.name} ({tpl.category})
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onSyncNowDateTime}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
-            Perbarui Tanggal &amp; Waktu Sekarang
-          </button>
-
-          {sheetConnection ? (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => void onPullLatestFromSheets()}
-              disabled={isSyncingSheets}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              onClick={onSyncNowDateTime}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Download className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-bounce' : ''}`} />
-              {isSyncingSheets ? 'Menarik Data...' : 'Tarik Data Terbaru dari Sheets'}
+              <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
+              Perbarui Waktu
             </button>
-          ) : (
+
             <button
               type="button"
-              onClick={onNavigateToSheets}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              onClick={() => {
+                setSaveDraftOpen((prev) => !prev);
+                setDraftTitleInput('');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Sheet className="w-3.5 h-3.5 text-emerald-700" />
-              Hubungkan Google Sheets
+              <BookmarkPlus className="w-3.5 h-3.5 text-emerald-600" />
+              Simpan Draf
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={onNavigateToDrafts}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Bookmark className="w-3.5 h-3.5 text-slate-600" />
+              Draf (<span className="tabular-nums">{draftCount}</span>)
+            </button>
+
+            {sheetConnection ? (
+              <button
+                type="button"
+                onClick={() => void onPullLatestFromSheets()}
+                disabled={isSyncingSheets}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-bounce' : ''}`} />
+                {isSyncingSheets ? 'Menarik Data...' : 'Tarik dari Sheets'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onNavigateToSheets}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Sheet className="w-3.5 h-3.5 text-emerald-700" />
+                Hubungkan Sheets
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Inline Save Draft Strip */}
+        {saveDraftOpen && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSaveNewDraft(draftTitleInput.trim() || undefined);
+              setDraftTitleInput('');
+              setSaveDraftOpen(false);
+            }}
+            className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          >
+            <input
+              type="text"
+              value={draftTitleInput}
+              onChange={(e) => setDraftTitleInput(e.target.value)}
+              placeholder="Nama draf (opsional, otomatis pakai tanggal & jumlah pesawat jika dikosongkan)"
+              autoFocus
+              className="flex-1 px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Simpan ke Draf
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveDraftOpen(false)}
+                className="p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100"
+                aria-label="Tutup form simpan draf"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Active Loaded Draft Banner */}
+        {activeDraft && (
+          <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+            <div className="text-slate-600 min-w-0 truncate">
+              Sedang mengedit draf:{' '}
+              <span className="font-semibold text-slate-900">{activeDraft.title}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onUpdateActiveDraft}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md transition-colors whitespace-nowrap"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Perbarui Draf Ini
+              </button>
+              <button
+                type="button"
+                onClick={onDetachActiveDraft}
+                className="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap"
+              >
+                Selesai / Lepas
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main 2-Column Workspace */}

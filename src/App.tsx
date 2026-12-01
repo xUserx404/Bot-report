@@ -8,6 +8,7 @@ import type {
   DestinationConfig,
   EmptySectionBehavior,
   FlightCleaningEntry,
+  ReportDraft,
   ReportTemplate,
   SheetConnection,
   StartFinishMeta,
@@ -48,6 +49,7 @@ import {
 } from './lib/templateEngine';
 import { Sidebar } from './components/Sidebar';
 import { ReportComposerView } from './components/ReportComposerView';
+import { DraftsView } from './components/DraftsView';
 import { TemplateManagerView, type EditableBotTab } from './components/TemplateManagerView';
 import { GoogleSheetsView } from './components/GoogleSheetsView';
 import { DestinationsHistoryView } from './components/DestinationsHistoryView';
@@ -61,6 +63,7 @@ const STORAGE_KEYS = {
   templates: 'laporbot_templates_v5',
   destinations: 'laporbot_destinations_v1',
   logs: 'laporbot_delivery_logs_v1',
+  drafts: 'laporbot_drafts_v1',
   sheetMeta: 'laporbot_sheet_meta_v1',
   lastSentValues: 'laporbot_last_sent_values_v1',
   flightEntries: 'laporbot_flight_entries_v2',
@@ -98,6 +101,10 @@ const TAB_TITLES: Record<ActiveTab, { title: string; subtitle: string }> = {
   compose: {
     title: 'Kirim Laporan Harian',
     subtitle: 'Isi otomatis tanggal, waktu, dan data Google Sheets — lalu konfirmasi bersama Bot sebelum dikirim.',
+  },
+  drafts: {
+    title: 'Draf Laporan',
+    subtitle: 'Simpan laporan sementara di tengah shift, lalu muat kembali kapan saja untuk diselesaikan dan dikirim.',
   },
   templates: {
     title: 'Template Format Laporan',
@@ -189,6 +196,14 @@ export default function App() {
   const [logs, setLogs] = useState<DeliveryLog[]>(() =>
     loadJsonStorage(STORAGE_KEYS.logs, [])
   );
+  const [drafts, setDrafts] = useState<ReportDraft[]>(() =>
+    loadJsonStorage(STORAGE_KEYS.drafts, [])
+  );
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const activeDraft = useMemo(
+    () => drafts.find((d) => d.id === activeDraftId) ?? null,
+    [drafts, activeDraftId]
+  );
 
   // Bot Confirmation & Sheets Mutation Modals
   const [confirmSendOpen, setConfirmSendOpen] = useState(false);
@@ -212,6 +227,10 @@ export default function App() {
   useEffect(() => {
     window.localStorage.setItem(STORAGE_KEYS.logs, JSON.stringify(logs));
   }, [logs]);
+
+  useEffect(() => {
+    window.localStorage.setItem(STORAGE_KEYS.drafts, JSON.stringify(drafts));
+  }, [drafts]);
 
   useEffect(() => {
     window.localStorage.setItem(STORAGE_KEYS.lastSentValues, JSON.stringify(lastSentValuesByTemplate));
@@ -382,6 +401,108 @@ export default function App() {
   const handleRemoveFlightEntry = (id: string) => {
     setFlightEntries((prev) => prev.filter((item) => item.id !== id));
     setStartFinishMeta((prev) => (prev.scope === id ? { ...prev, scope: 'all' } : prev));
+  };
+
+  const buildAutoDraftTitle = () => {
+    const dateLabel =
+      fieldValues.date ||
+      fieldValues.tanggal ||
+      formatReportDate(new Date(), 'id_short');
+    if (isUnifiedFlightsMode(activeTemplate.mode)) {
+      const qgCount = flightEntries.filter((e) => e.airlineGroup === 'QG').length;
+      const gaCount = flightEntries.filter((e) => e.airlineGroup === 'GA').length;
+      return `Draf ${dateLabel} · ${qgCount} QG, ${gaCount} GA`;
+    }
+    return `Draf ${activeTemplate.name} · ${dateLabel}`;
+  };
+
+  const handleSaveNewDraft = (customTitle?: string) => {
+    const title = customTitle?.trim() || buildAutoDraftTitle();
+    const created: ReportDraft = {
+      id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      savedAt: new Date().toISOString(),
+      templateId: activeTemplate.id,
+      templateName: activeTemplate.name,
+      values: { ...fieldValues },
+      flightEntries: flightEntries.map((e) => ({ ...e })),
+      emptySectionBehavior,
+      startFinishMeta: { ...startFinishMeta },
+      destinationId: selectedDestinationId,
+    };
+    setDrafts((prev) => [created, ...prev]);
+    setActiveDraftId(created.id);
+    setLastSuccessNotice(`Draf "${created.title}" berhasil disimpan.`);
+  };
+
+  const handleUpdateActiveDraft = () => {
+    if (!activeDraftId) return;
+    const nowIso = new Date().toISOString();
+    let updatedTitle = '';
+    setDrafts((prev) =>
+      prev.map((d) => {
+        if (d.id !== activeDraftId) return d;
+        updatedTitle = d.title;
+        return {
+          ...d,
+          savedAt: nowIso,
+          templateId: activeTemplate.id,
+          templateName: activeTemplate.name,
+          values: { ...fieldValues },
+          flightEntries: flightEntries.map((e) => ({ ...e })),
+          emptySectionBehavior,
+          startFinishMeta: { ...startFinishMeta },
+          destinationId: selectedDestinationId,
+        };
+      })
+    );
+    if (updatedTitle) {
+      setLastSuccessNotice(`Perubahan pada draf "${updatedTitle}" berhasil diperbarui.`);
+    }
+  };
+
+  const handleLoadDraft = (draft: ReportDraft) => {
+    const templateExists = templates.some((t) => t.id === draft.templateId);
+    if (templateExists) {
+      setActiveTemplateId(draft.templateId);
+    }
+    setFieldValues({ ...draft.values });
+    setFlightEntries(draft.flightEntries.map((e) => ({ ...e })));
+    setEmptySectionBehavior(draft.emptySectionBehavior);
+    setStartFinishMeta({ ...draft.startFinishMeta });
+    if (destinations.some((d) => d.id === draft.destinationId)) {
+      setSelectedDestinationId(draft.destinationId);
+    }
+    setActiveDraftId(draft.id);
+    setActiveTab('compose');
+    setLastSuccessNotice(`Draf "${draft.title}" berhasil dimuat ke formulir.`);
+  };
+
+  const handleRenameDraft = (id: string, newTitle: string) => {
+    setDrafts((prev) =>
+      prev.map((d) => (d.id === id ? { ...d, title: newTitle } : d))
+    );
+  };
+
+  const handleDuplicateDraft = (draft: ReportDraft) => {
+    const copy: ReportDraft = {
+      ...draft,
+      id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: `${draft.title} (Salinan)`,
+      savedAt: new Date().toISOString(),
+      values: { ...draft.values },
+      flightEntries: draft.flightEntries.map((e) => ({ ...e })),
+      startFinishMeta: { ...draft.startFinishMeta },
+    };
+    setDrafts((prev) => [copy, ...prev]);
+    setLastSuccessNotice(`Draf "${copy.title}" berhasil diduplikat.`);
+  };
+
+  const handleDeleteDraft = (id: string) => {
+    setDrafts((prev) => prev.filter((d) => d.id !== id));
+    if (activeDraftId === id) {
+      setActiveDraftId(null);
+    }
   };
 
   const refreshConnectedSheet = async (
@@ -1124,6 +1245,7 @@ export default function App() {
         onSignIn={() => void handleGoogleSignIn()}
         onSignOut={() => void handleSignOut()}
         sheetConnection={sheetConnection}
+        draftCount={drafts.length}
         deliveryCount={logs.length}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
@@ -1218,10 +1340,32 @@ export default function App() {
                 setTemplateEditorBotTab(botTab);
                 setActiveTab('templates');
               }}
+              draftCount={drafts.length}
+              activeDraft={activeDraft}
+              onSaveNewDraft={handleSaveNewDraft}
+              onUpdateActiveDraft={handleUpdateActiveDraft}
+              onDetachActiveDraft={() => setActiveDraftId(null)}
+              onNavigateToDrafts={() => {
+                setActiveTab('drafts');
+                setLastSuccessNotice(null);
+              }}
               onNavigateToSheets={() => setActiveTab('sheets')}
               onNavigateToDestinations={() => setActiveTab('destinations')}
               previousValues={lastSentValuesByTemplate[activeTemplate.id]}
               lastSuccessNotice={lastSuccessNotice}
+            />
+          )}
+
+          {activeTab === 'drafts' && (
+            <DraftsView
+              drafts={drafts}
+              activeDraftId={activeDraftId}
+              onSaveCurrentAsDraft={handleSaveNewDraft}
+              onLoadDraft={handleLoadDraft}
+              onRenameDraft={handleRenameDraft}
+              onDuplicateDraft={handleDuplicateDraft}
+              onDeleteDraft={handleDeleteDraft}
+              onNavigateToCompose={() => setActiveTab('compose')}
             />
           )}
 

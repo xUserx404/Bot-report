@@ -1,4 +1,5 @@
 import {
+  Bookmark,
   FileText,
   History,
   LogOut,
@@ -19,6 +20,7 @@ interface SidebarProps {
   onSignIn: () => void;
   onSignOut: () => void;
   sheetConnection: SheetConnection | null;
+  draftCount: number;
   deliveryCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -26,6 +28,7 @@ interface SidebarProps {
 
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof Send }> = [
   { id: 'compose', label: 'Kirim Laporan', icon: Send },
+  { id: 'drafts', label: 'Draf Laporan', icon: Bookmark },
   { id: 'templates', label: 'Template Format', icon: FileText },
   { id: 'sheets', label: 'Google Sheets', icon: Sheet },
   { id: 'destinations', label: 'Tujuan & Riwayat', icon: History },
@@ -40,6 +43,7 @@ export function Sidebar({
   onSignIn,
   onSignOut,
   sheetConnection,
+  draftCount,
   deliveryCount,
   mobileOpen,
   onCloseMobile,
@@ -92,6 +96,11 @@ export function Sidebar({
                 />
                 <span className="truncate">{item.label}</span>
               </span>
+              {item.id === 'drafts' && draftCount > 0 && (
+                <span className="text-xs font-mono tabular-nums text-slate-500">
+                  {draftCount}
+                </span>
+              )}
               {item.id === 'destinations' && deliveryCount > 0 && (
                 <span className="text-xs font-mono tabular-nums text-slate-500">
                   {deliveryCount}

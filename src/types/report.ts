@@ -114,4 +114,17 @@ export interface DeliveryLog {
   errorMessage?: string;
 }
 
-export type ActiveTab = 'compose' | 'templates' | 'sheets' | 'destinations';
+export interface ReportDraft {
+  id: string;
+  title: string;
+  savedAt: string;
+  templateId: string;
+  templateName: string;
+  values: Record<string, string>;
+  flightEntries: FlightCleaningEntry[];
+  emptySectionBehavior: EmptySectionBehavior;
+  startFinishMeta: StartFinishMeta;
+  destinationId: string;
+}
+
+export type ActiveTab = 'compose' | 'drafts' | 'templates' | 'sheets' | 'destinations';
