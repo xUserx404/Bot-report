@@ -1,0 +1,8 @@
+{
+  "name": "LaporBot — Otomatisasi Laporan Harian & Google Sheets",
+  "description": "Bot otomatisasi laporan harian terintegrasi Google Sheets dengan pengisian otomatis tanggal, waktu, data spreadsheet, serta konfirmasi sebelum dikirim ke grup atau chat tujuan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
